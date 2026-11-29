@@ -1,4 +1,4 @@
-from main import get_risk_level
+from scoring import get_risk_level
 import pytest
 
 @pytest.mark.parametrize("score, expected", [

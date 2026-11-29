@@ -1,5 +1,6 @@
-from typing import TypedDict
-from main import judge_scope,get_risk_level
+from typing import TypedDict, Annotated
+import operator
+from scoring import get_risk_level, judge_scope
 from fastapi import HTTPException
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import InMemorySaver    
@@ -14,34 +15,51 @@ class SupplierState(TypedDict):
     llm_success: bool           # llm是否成功
     total_score: int            # 总分
     risk_level: str             #风险等级
+    reasons: Annotated[list[str], operator.add]
 
 #节点函数
 def rule_score_node(state: SupplierState) -> dict:
     years_established = state["years_established"]
     registered_capital = state["registered_capital"]
     score = 0
-    if years_established >=5:
-        score +=50     
-    else:
-        score += 20      
+    reasons = []
+    if years_established >= 5:
+        score += 40
+        reasons.append("成立满 5 年，经营相对稳定（+40）")
     
-    if registered_capital >= 1000:
-        score += 50        
+    elif years_established >= 2:
+        score += 25
+        reasons.append("成立2-5年,需关注经营稳定性（+25）")
+    
     else:
-        score += 20        
+        score += 10
+        reasons.append("成立不足2年（+10）")
 
-    return {"rule_score": score}
+    if registered_capital >= 1000:
+        score += 30
+        reasons.append("注册资本较高（+30）")
+    
+    elif registered_capital >= 100:
+        score += 20
+        reasons.append("注册资本一般（+20）")
+    
+    else:
+        score += 5
+        reasons.append("注册资本偏低（+5）")
+    return {"rule_score": score,"reasons":reasons}
 
 def llm_score_node(state: SupplierState) -> dict:
     try:
         judgment = judge_scope(state["business_scope"])
         judgment_score = {"高度相关": 30, "部分相关": 15, "无关": 0}[judgment.relevance]
-        return {"llm_score": judgment_score, "llm_success": True}
+        reasons =[]
+        reasons.append(f"经营范围{judgment.relevance}（+{judgment_score}）：{judgment.reason}")
+        return {"llm_score": judgment_score, "llm_success": True, "reasons": reasons }
     except HTTPException:
         return {"llm_success":False}
 
 def fallback_node(state: SupplierState) -> dict:
-    return {"llm_score": 0}
+    return {"llm_score": 0,"reasons":["大模型调用失败，经营范围按 0 分处理"]}
 
 def aggregate_node(state: SupplierState) -> dict:
     total_score = state["llm_score"] +state["rule_score"]
@@ -85,33 +103,38 @@ builder.add_edge("human_review", END)
 
 graph = builder.compile(checkpointer= InMemorySaver())
 
-config = {"configurable": {"thread_id": "1"}}
 
-config2 = {"configurable": {"thread_id": "2"}}
 
-result1 = graph.invoke({
-    "name": "测试化工有限公司",
-    "years_established":2,
-    "registered_capital": 100,
-    "business_scope": "奶茶店",
-}, config)
+if __name__ == "__main__":   
 
-result2 = graph.invoke({
-    #"name": "测试食品化工有限公司",
-    "years_established":24,
-    "registered_capital": 1500,
-    "business_scope": "食品化工企业",
-}, config)
+    config = {"configurable": {"thread_id": "1"}}
 
-result3 = graph.invoke({
-    #"name": "测试食品化工有限公司",
-    "years_established":24,
-    "registered_capital": 1500,
-    "business_scope": "食品化工企业",
-}, config2)
+    config2 = {"configurable": {"thread_id": "2"}}
 
-print(result1, result2, result3)
+    result1 = graph.invoke({
+        "name": "测试化工有限公司",
+        "years_established":2,
+        "registered_capital": 100,
+        "business_scope": "奶茶店",
+        }, config)
 
-#for snapshot in graph.get_state_history(config):
+    result2 = graph.invoke({
+        #"name": "测试食品化工有限公司",
+        "years_established":24,
+        "registered_capital": 1500,
+        "business_scope": "食品化工企业",
+    }, config)
+
+    result3 = graph.invoke({
+        #"name": "测试食品化工有限公司",
+        "years_established":24,
+        "registered_capital": 1500,
+        "business_scope": "食品化工企业",
+    }, config2)
+
+    #print(result1, result2, result3)
+    print(result1["reasons"])
+    print(result2["reasons"])
+    #for snapshot in graph.get_state_history(config):
     #print(snapshot.next) 
     #print(snapshot.values)
