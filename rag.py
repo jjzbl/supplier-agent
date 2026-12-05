@@ -1,5 +1,6 @@
 import chromadb
 from scoring import client
+
 db = chromadb.PersistentClient(path="chroma_db")
 collection = db.get_collection("rules")
 rules_chapter = db.get_collection("rules_chapter")#章节切对应表

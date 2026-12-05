@@ -14,6 +14,7 @@ MODEL_CANDIDATES = ["gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-fla
 class ScopeJudgment(BaseModel):
     relevance: Literal["高度相关", "部分相关", "无关"]
     reason: str
+    cited_rules: list[str]
 
 def get_risk_level(score: int) -> str:
     if score >= 80:
@@ -23,12 +24,17 @@ def get_risk_level(score: int) -> str:
     else:
         return "高风险"
 
-def judge_scope(business_scope: str) -> ScopeJudgment:
+def judge_scope(business_scope: str, rules: list[str]) -> ScopeJudgment:
+    #"\n".join(["苹果", "香蕉", "橙子"])    # → "苹果\n香蕉\n橙子"，每个占一行
+    rules_text = "\n".join(rules)
     prompt = (
      "你是化工贸易公司的客商准入审核助手。"
         "请判断下面这家供应商的经营范围，与化工原料、大宗商品贸易的相关程度，"
         "relevance 只能是：高度相关、部分相关、无关 之一；reason 用一句话说明理由。\n\n"
-        f"经营范围：{business_scope}"
+        f"经营范围：{business_scope} \n\n"
+        f"请参考下面这些准入规则条款来判断: 相关准入规则：\n{rules_text}\n\n"
+        "在 cited_rules 里列出你依据的条号（比如「第十九条」）"
+     
     )
 
     for model_name in MODEL_CANDIDATES:

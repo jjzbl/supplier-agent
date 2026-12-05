@@ -4,6 +4,7 @@ from scoring import get_risk_level, judge_scope
 from fastapi import HTTPException
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import InMemorySaver    
+from rag import retrieve, collection
 
 class SupplierState(TypedDict):
     name: str                   # 公司名称
@@ -16,6 +17,8 @@ class SupplierState(TypedDict):
     total_score: int            # 总分
     risk_level: str             #风险等级
     reasons: Annotated[list[str], operator.add]
+    retrieved_rules: list[str]
+    retrieved_ids: list[str]
 
 #节点函数
 def rule_score_node(state: SupplierState) -> dict:
@@ -50,10 +53,14 @@ def rule_score_node(state: SupplierState) -> dict:
 
 def llm_score_node(state: SupplierState) -> dict:
     try:
-        judgment = judge_scope(state["business_scope"])
+        judgment = judge_scope(state["business_scope"],state["retrieved_rules"])
         judgment_score = {"高度相关": 30, "部分相关": 15, "无关": 0}[judgment.relevance]
+        rules_text = "、".join(judgment.cited_rules)
         reasons =[]
-        reasons.append(f"经营范围{judgment.relevance}（+{judgment_score}）：{judgment.reason}")
+        reasons.append(f"经营范围{judgment.relevance}（+{judgment_score}）：{judgment.reason} \n依据：{rules_text}")
+        for i in judgment.cited_rules:
+            if i not in state["retrieved_ids"]:
+                reasons.append(f"⚠ {i}不在检索结果中，可能是大模型编造的")
         return {"llm_score": judgment_score, "llm_success": True, "reasons": reasons }
     except HTTPException:
         return {"llm_success":False}
@@ -71,6 +78,13 @@ def aggregate_node(state: SupplierState) -> dict:
 def human_review_node(state: SupplierState) -> dict:
     print("需要人工复核")
     return {}
+
+def retrieve_rules_node(state: SupplierState) ->dict:
+    result = retrieve(f"经营范围：{state['business_scope']}", collection,k=3)
+    retrieved_ids = result["ids"][0]
+    retrieved_rules = result["documents"][0]
+    return {"retrieved_ids": retrieved_ids, "retrieved_rules": retrieved_rules}
+        
 
 #路由函数
 
@@ -93,9 +107,11 @@ builder.add_node("llm_judge", llm_score_node)
 builder.add_node("fallback", fallback_node)
 builder.add_node("aggregate", aggregate_node)
 builder.add_node("human_review", human_review_node)
+builder.add_node("retrieve_rules_node",retrieve_rules_node)
 
 builder.add_edge(START, "rule_check")
-builder.add_edge("rule_check", "llm_judge")
+builder.add_edge("rule_check", "retrieve_rules_node")
+builder.add_edge("retrieve_rules_node", "llm_judge")
 builder.add_conditional_edges("llm_judge", route_after_llm)
 builder.add_edge("fallback", "aggregate")
 builder.add_conditional_edges("aggregate", route_after_aggregate)
@@ -129,12 +145,14 @@ if __name__ == "__main__":
         #"name": "测试食品化工有限公司",
         "years_established":24,
         "registered_capital": 1500,
-        "business_scope": "食品化工企业",
+        "business_scope": "食品添加剂企业",
     }, config2)
 
     #print(result1, result2, result3)
-    print(result1["reasons"])
-    print(result2["reasons"])
+    #print(result1["reasons"])
+    #print(result2["reasons"])
     #for snapshot in graph.get_state_history(config):
     #print(snapshot.next) 
     #print(snapshot.values)
+
+    print(result3["reasons"])
