@@ -1,10 +1,11 @@
 from typing import TypedDict, Annotated
-import operator
+import operator, uuid
 from scoring import get_risk_level, judge_scope
 from fastapi import HTTPException
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import InMemorySaver    
 from rag import retrieve, collection
+
 
 class SupplierState(TypedDict):
     name: str                   # 公司名称
@@ -118,6 +119,12 @@ builder.add_conditional_edges("aggregate", route_after_aggregate)
 builder.add_edge("human_review", END)
 
 graph = builder.compile(checkpointer= InMemorySaver())
+
+def run_supplier(supplier: dict) -> dict:
+    # 造 config，调用 graph.invoke，返回完整的 result
+    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    result = graph.invoke(supplier, config)
+    return result
 
 
 

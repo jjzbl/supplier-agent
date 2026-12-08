@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from pydantic import BaseModel
 from scoring import get_risk_level
-from graph import graph
+from graph import run_supplier
 import uuid
 
 app = FastAPI()
@@ -52,9 +52,7 @@ def score_supplier(info: SupplierInfo):
 
 @app.post("/score_ai", response_model=ScoreResult)
 def score_supplier_ai(info: SupplierInfo):
-    
-    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
-    result = graph.invoke(info.model_dump(), config)
+    result = run_supplier(info.model_dump())
     return ScoreResult(
         name=result["name"], score=result["total_score"], risk_level=result["risk_level"], reasons=result["reasons"]
         
