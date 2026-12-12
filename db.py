@@ -11,7 +11,7 @@ class ScoreRecord(SQLModel,table=True):
     business_scope: str         # 经营范围
     rule_score: int             # 分数1
     llm_score: int              # 分数2
-    total_score: int            # 总分
+    total_score: int | None = None           # 总分
     risk_level: str    
     reasons: str
     created_at: datetime        #时间

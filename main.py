@@ -6,6 +6,12 @@ from db import ScoreRecord, engine
 from sqlmodel import Session, select
 import json
 from datetime import datetime, timezone
+import logging
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
 
 app = FastAPI()
 
@@ -18,7 +24,7 @@ class SupplierInfo(BaseModel):
 
 class ScoreResult(BaseModel):
     name: str
-    score: int
+    score: int | None = None
     risk_level: str
     reasons: list[str]
 
@@ -64,7 +70,7 @@ def score_supplier_ai(info: SupplierInfo):
         business_scope= result["business_scope"],        # 经营范围
         rule_score= result["rule_score"],             # 分数1
         llm_score= result["llm_score"],              # 分数2
-        total_score= result["total_score"],            # 总分
+        total_score= result.get("total_score")  ,            # 总分
         risk_level= result["risk_level"],    
         reasons= json.dumps(result["reasons"],ensure_ascii=False),
         created_at= datetime.now(timezone.utc)        #时间
@@ -75,7 +81,7 @@ def score_supplier_ai(info: SupplierInfo):
         session.add(record)
         session.commit()
     return ScoreResult(
-        name=result["name"], score=result["total_score"], risk_level=result["risk_level"], reasons=result["reasons"]
+        name=result["name"], score=result.get("total_score"), risk_level=result["risk_level"], reasons=result["reasons"]
     )
 
 @app.get("/history")

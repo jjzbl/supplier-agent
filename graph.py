@@ -5,7 +5,9 @@ from fastapi import HTTPException
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import InMemorySaver    
 from rag import retrieve, collection
+import logging
 
+logger = logging.getLogger(__name__)
 
 class SupplierState(TypedDict):
     name: str                   # 公司名称
@@ -20,6 +22,8 @@ class SupplierState(TypedDict):
     reasons: Annotated[list[str], operator.add]
     retrieved_rules: list[str]
     retrieved_ids: list[str]
+    relevance:str
+    cited_rules:list[str]
 
 #节点函数
 def rule_score_node(state: SupplierState) -> dict:
@@ -55,16 +59,18 @@ def rule_score_node(state: SupplierState) -> dict:
 def llm_score_node(state: SupplierState) -> dict:
     try:
         judgment = judge_scope(state["business_scope"],state["retrieved_rules"])
-        judgment_score = {"高度相关": 30, "部分相关": 15, "无关": 0}[judgment.relevance]
+        judgment_score = {"高度相关": 30, "部分相关": 15, "无关": 0, "无法判断": 0}[judgment.relevance]
         rules_text = "、".join(judgment.cited_rules)
         reasons =[]
         reasons.append(f"经营范围{judgment.relevance}（+{judgment_score}）：{judgment.reason} \n依据：{rules_text}")
         for i in judgment.cited_rules:
             if i not in state["retrieved_ids"]:
                 reasons.append(f"⚠ {i}不在检索结果中，可能是大模型编造的")
-        return {"llm_score": judgment_score, "llm_success": True, "reasons": reasons }
+        return {"llm_score": judgment_score, "llm_success": True, 
+                "reasons": reasons,"relevance":judgment.relevance,
+                "cited_rules":judgment.cited_rules }
     except HTTPException:
-        return {"llm_success":False}
+        return {"llm_success":False, "relevance": "大模型调用失败", "cited_rules": []}
 
 def fallback_node(state: SupplierState) -> dict:
     return {"llm_score": 0,"reasons":["大模型调用失败，经营范围按 0 分处理"]}
@@ -77,7 +83,7 @@ def aggregate_node(state: SupplierState) -> dict:
     return {"total_score": total_score, "risk_level": risk_level}
 
 def human_review_node(state: SupplierState) -> dict:
-    print("需要人工复核")
+    logger.info(f"{state["name"]}需要人工复核")
     return {}
 
 def retrieve_rules_node(state: SupplierState) ->dict:
@@ -86,17 +92,22 @@ def retrieve_rules_node(state: SupplierState) ->dict:
     retrieved_rules = result["documents"][0]
     return {"retrieved_ids": retrieved_ids, "retrieved_rules": retrieved_rules}
         
+def veto_node(state: SupplierState) ->dict:
+    return {"risk_level": "不予准入", "reasons": ["经营范围与本公司主营无关，触发第二十五条，一票否决"]}
 
 #路由函数
 
 def route_after_llm(state: SupplierState) -> str:
-    if state["llm_success"]:
-       return "aggregate"
-    else:
+    if state["llm_success"] is False:
        return "fallback"
+    
+    elif state["llm_success"] and state["relevance"] == "无关":
+        return "veto_node"
+    else:
+       return "aggregate"
 
 def route_after_aggregate(state: SupplierState) -> str:
-    if state["risk_level"] == "高风险":
+    if state["risk_level"] == "高风险" or state["relevance"] == "无法判断": 
         return "human_review"
     else:
         return END
@@ -108,7 +119,8 @@ builder.add_node("llm_judge", llm_score_node)
 builder.add_node("fallback", fallback_node)
 builder.add_node("aggregate", aggregate_node)
 builder.add_node("human_review", human_review_node)
-builder.add_node("retrieve_rules_node",retrieve_rules_node)
+builder.add_node("retrieve_rules_node", retrieve_rules_node)
+builder.add_node("veto_node", veto_node)
 
 builder.add_edge(START, "rule_check")
 builder.add_edge("rule_check", "retrieve_rules_node")
@@ -117,6 +129,7 @@ builder.add_conditional_edges("llm_judge", route_after_llm)
 builder.add_edge("fallback", "aggregate")
 builder.add_conditional_edges("aggregate", route_after_aggregate)
 builder.add_edge("human_review", END)
+builder.add_edge("veto_node", END)
 
 graph = builder.compile(checkpointer= InMemorySaver())
 
