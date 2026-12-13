@@ -33,3 +33,4 @@ uvicorn==0.54.0
 websockets==17.4
 langgraph==1.2.24
 chromadb==1.5.9
+sqlmodel==0.0.50

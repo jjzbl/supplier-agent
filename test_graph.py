@@ -12,7 +12,7 @@ def fake_retrieve(question, collection, k=3):
 
 # ===== 测试 1：大模型调用失败 → fallback =====
 def test_llm_failure_goes_to_fallback(monkeypatch):
-    def fake_judge(business_scope, rules):
+    def fake_judge(business_scope, rules, name):
         raise HTTPException(status_code=503, detail="假装大模型挂了")
 
     monkeypatch.setattr(graph, "judge_scope", fake_judge)
@@ -33,7 +33,7 @@ def test_llm_failure_goes_to_fallback(monkeypatch):
 
 # ===== 测试 2：无关 → 一票否决 =====
 def test_irrelevant_is_vetoed(monkeypatch):
-    def fake_judge(business_scope, rules):
+    def fake_judge(business_scope, rules, name):
         return ScopeJudgment(relevance="无关", reason="奶茶店，与化工无关", cited_rules=["第二十五条"])
 
     monkeypatch.setattr(graph, "judge_scope", fake_judge)
@@ -51,7 +51,7 @@ def test_irrelevant_is_vetoed(monkeypatch):
 
 # ===== 测试 3：无法判断 → 0 分 + 转人工 =====
 def test_undeterminable_goes_to_review(monkeypatch, caplog):
-    def fake_judge(business_scope, rules):
+    def fake_judge(business_scope, rules, name):
         return ScopeJudgment(relevance="无法判断", reason="经营范围为空", cited_rules=["第二十七条"])
 
     monkeypatch.setattr(graph, "judge_scope", fake_judge)

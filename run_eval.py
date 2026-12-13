@@ -9,7 +9,7 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 
-table = pd.read_csv(r"D:\supplier-agent\eval\eval_cases.csv",encoding="utf-8-sig")
+table = pd.read_csv('eval/eval_cases.csv',encoding='utf-8-sig')
 
 #loc[条件, 列名] = 新值
 

@@ -6,7 +6,7 @@ collection = db.get_or_create_collection("rules")#条列切对应表
 rules_chapter = db.get_or_create_collection("rules_chapter")#章节切对应表
 rules_fixed50 = db.get_or_create_collection("rules_fixed50")#字数切对应表
 #读取文件
-with open(r"docs\客商准入规则.md", encoding="utf-8") as f:
+with open("docs/客商准入规则.md", encoding="utf-8") as f:
     text = f.read()
 
 #按照条例切

@@ -58,7 +58,7 @@ def rule_score_node(state: SupplierState) -> dict:
 
 def llm_score_node(state: SupplierState) -> dict:
     try:
-        judgment = judge_scope(state["business_scope"],state["retrieved_rules"])
+        judgment = judge_scope(state["business_scope"],state["retrieved_rules"],state["name"])
         judgment_score = {"高度相关": 30, "部分相关": 15, "无关": 0, "无法判断": 0}[judgment.relevance]
         rules_text = "、".join(judgment.cited_rules)
         reasons =[]
