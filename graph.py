@@ -126,12 +126,16 @@ builder.add_edge(START, "rule_check")
 builder.add_edge("rule_check", "retrieve_rules_node")
 builder.add_edge("retrieve_rules_node", "llm_judge")
 builder.add_conditional_edges("llm_judge", route_after_llm)
+builder.add_conditional_edges("llm_judge", route_after_llm, ["fallback", "veto_node", "aggregate"])
 builder.add_edge("fallback", "aggregate")
-builder.add_conditional_edges("aggregate", route_after_aggregate)
+builder.add_conditional_edges("aggregate", route_after_aggregate, ["human_review", END])
 builder.add_edge("human_review", END)
 builder.add_edge("veto_node", END)
 
+
 graph = builder.compile(checkpointer= InMemorySaver())
+
+print(graph.get_graph().draw_mermaid())
 
 def run_supplier(supplier: dict) -> dict:
     # 造 config，调用 graph.invoke，返回完整的 result
