@@ -8,11 +8,13 @@
 
 ## 功能
 
-- `POST /score_ai`：评估一家供应商，返回规则分、经营范围分、总分、风险等级（低风险 / 中风险 / 高风险 / 不予准入）和理由。
+- `POST /score_ai`：主接口，评估一家供应商。返回 `name`、`score`（总分，被一票否决时为空）、`risk_level`（低风险 / 中风险 / 高风险 / 不予准入）和 `reasons`（每一步的理由，大模型引用的条款也写在这里，例如"依据：第十七条"）。规则分、经营范围分等明细保存在数据库里，可以通过 `/history` 查看。
 - **一票否决**：经营范围与本公司主营无关时，直接判为"不予准入"（第二十五条）。
 - **转人工复核**：结果为高风险，或经营范围"无法判断"时，转人工复核。
 - **失败兜底**：大模型调用失败时，经营范围按 0 分处理，规则打分照常进行，接口仍然返回结果。
 - `GET /history`：按时间倒序查看历史评分记录，记录保存在 SQLite 中。
+- `POST /score`：早期的纯规则版，只看成立年限和注册资本，保留作对照。
+- `GET /`：健康检查，返回 `{"status": "ok"}`。
 
 ## 设计思路
 
@@ -77,6 +79,7 @@ flowchart TD
 - **大模型的回答不固定**：同一家公司多次评估，结果可能不同。下一步对同一批用例重复运行多次，统计结果的一致性。
 - **第五章的否决条件尚未实现**：许可证、失信名单、安全事故等条件需要额外的数据，而目前接口只接收成立年限、注册资本、经营范围这几项。
 - **注册资本只接收数字**：暂时不支持解析"1.2亿元"这类原始文本。
+- **Docker 里的历史记录不持久**：`supplier.db` 没有挂载出来，删除容器后 `/history` 的记录会丢失。下一步给它也加一个 `-v` 挂载。
 
 ## 项目结构
 
@@ -90,6 +93,7 @@ flowchart TD
 | `run_eval.py` / `show_wrong.py` | 运行评测、查看出错的用例 |
 | `eval/` | 评测集和每一轮的结果 |
 | `test_graph.py` / `test_main.py` | pytest 测试 |
+| `check_gemini.py` | 手动检查 Gemini 能否连通（不在 pytest 里） |
 | `docs/客商准入规则.md` | 规则文档（虚构示例） |
 | `Dockerfile` | 容器镜像 |
 
@@ -101,7 +105,7 @@ Python 3.12、FastAPI、Pydantic、LangGraph、Chroma、Google Gemini API、SQLM
 
 ### 1. 准备
 ```bash
-git clone <仓库地址>
+git clone https://github.com/jjzbl/supplier-agent.git
 cd supplier-agent
 python -m venv .venv
 source .venv/Scripts/activate      # Windows Git Bash；macOS / Linux 用 source .venv/bin/activate
@@ -127,14 +131,20 @@ uvicorn main:app --reload
 ### 3. 用 Docker 运行
 ```bash
 docker build -t supplier-agent .
-docker run -p 8000:8000 --env-file .env supplier-agent
+docker run -d -p 8000:8000 --env-file .env -v "$(pwd)/chroma_db:/supplier-agent/chroma_db" supplier-agent
 ```
-- 构建镜像前，先完成第 1 步生成 `chroma_db/`，它会被一起打包进镜像。
-- API Key 在运行时通过 `--env-file` 传入，不会打包进镜像（`.dockerignore` 中已排除 `.env`）。
+- API Key 在运行时通过 `--env-file` 传入，不会打包进镜像（`.dockerignore` 中已排除 `.env`）。注意 `.env` 里的值不要加引号。
+- `chroma_db/` 也不打包进镜像（同样在 `.dockerignore` 里），而是用 `-v` 把本机的目录挂载到容器里。所以运行前要先完成第 1 步，生成 `chroma_db/`。规则文档改了以后，只需重新生成向量库，不用重新构建镜像。
+- 本机没装 Python 环境的话，也可以直接用容器生成向量库：
+  ```bash
+  docker run --rm --env-file .env -v "$(pwd)/chroma_db:/supplier-agent/chroma_db" supplier-agent python build_index.py
+  ```
+- Windows PowerShell 里把 `$(pwd)` 换成 `${PWD}`。
 
 ### 4. 测试与评测
 ```bash
-pytest                    # 不联网，不消耗额度
+pytest                    # 只跑 test_graph.py 和 test_main.py，不联网，不消耗额度
 python run_eval.py        # 会调用 Gemini，消耗 API 额度；结果写入 eval/results.csv
 python show_wrong.py      # 列出出错的用例
+python check_gemini.py    # 手动检查 Gemini API Key 能否连通（会消耗 1 次额度）
 ```

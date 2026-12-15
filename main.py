@@ -93,4 +93,4 @@ def get_history():
             item = record.model_dump()
             item["reasons"] = json.loads(item["reasons"])
             history.append(item)
-            return history
+        return history
