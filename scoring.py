@@ -19,13 +19,26 @@ class ScopeJudgment(BaseModel):
     reason: str
     cited_rules: list[str]
 
-def get_risk_level(score: int) -> str:
-    if score >= 80:
+
+LOW_RISK_MIN_SCORE = 80
+MEDIUM_RISK_MIN_SCORE = 50
+MIN_SCORE = 0
+MAX_SCORE = 100#首先这个地方就把几个分数段直接用变量给代替了
+
+
+def get_risk_level(score: int | float) -> str:#现在看来这里补充的主要是输入的时候不是数字分数以及分数超出合理范围的情况
+    """根据供应商总分返回风险等级。"""#这里的写法感觉像是给大模型来读的
+    if isinstance(score, bool) or not isinstance(score, (int, float)):#不知道isinstance是干什么的。看到了解释Return whether an object is an instance of a class or of a subclass thereof也不太明白
+        raise TypeError(f"score 必须是数字，收到的是 {type(score).__name__}")#但是可以估计的就那个传入的分数不是数字的情况
+
+    if not MIN_SCORE <= score <= MAX_SCORE:
+        raise ValueError(f"score 必须在 {MIN_SCORE} 到 {MAX_SCORE} 之间，收到的是 {score}")#这里应该是规定了我们的分数范围不可以超过100也不可以低于0 之前我们是没有的
+
+    if score >= LOW_RISK_MIN_SCORE:#从这里开始的一段就跟上面以前的函数是一样的一个意思了
         return "低风险"
-    elif score >= 50:
+    if score >= MEDIUM_RISK_MIN_SCORE:
         return "中风险"
-    else:
-        return "高风险"
+    return "高风险"
 
 def judge_scope(business_scope: str, rules: list[str], name: str) -> ScopeJudgment:
     #"\n".join(["苹果", "香蕉", "橙子"])    # → "苹果\n香蕉\n橙子"，每个占一行
